@@ -1,0 +1,13 @@
+node_modules/
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+*.apk
+# Signing keys live in GitHub Actions secrets only.
+*.jks
+*.keystore
+# Real-device page exports never go in this public repo, sanitised or not.
+*-sanitised.html
+device-captures/

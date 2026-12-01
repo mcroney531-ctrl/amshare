@@ -1,0 +1,78 @@
+name: Spike APK
+
+on:
+  push:
+    paths:
+      - "spike/**"
+      - "extractor/**"
+      - ".github/workflows/spike.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write # publish the rolling pre-release
+
+concurrency:
+  group: spike-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Extractor tests
+        working-directory: extractor
+        run: npm ci && npm test
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Load test signing key from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.SPIKE_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/spike.jks"
+            echo "SPIKE_KEYSTORE_PATH=$RUNNER_TEMP/spike.jks" >> "$GITHUB_ENV"
+            echo "Signing with the persistent test key."
+          else
+            echo "::warning::SPIKE_KEYSTORE_B64 secret not set. This APK is signed with a throwaway key; uninstall before installing the next build. Run scripts/create-signing-secrets.sh once to fix."
+          fi
+
+      - name: Unit tests and APK
+        working-directory: spike
+        env:
+          SPIKE_KEYSTORE_PASSWORD: ${{ secrets.SPIKE_KEYSTORE_PASSWORD }}
+          SPIKE_KEY_ALIAS: ${{ secrets.SPIKE_KEY_ALIAS }}
+          SPIKE_KEY_PASSWORD: ${{ secrets.SPIKE_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon testDebugUnitTest assembleDebug
+
+      - name: Collect APK
+        run: |
+          cp spike/app/build/outputs/apk/debug/app-debug.apk product-bridge-spike.apk
+          rm -f "$RUNNER_TEMP/spike.jks"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: product-bridge-spike
+          path: product-bridge-spike.apk
+
+      - name: Publish rolling pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SIGNED="persistent test key"
+          [ -n "$SPIKE_KEYSTORE_PATH" ] || SIGNED="THROWAWAY key (uninstall the previous build first)"
+          gh release delete spike-latest --cleanup-tag --yes || true
+          gh release create spike-latest product-bridge-spike.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Product Bridge spike (latest build)" \
+            --notes "Build #${GITHUB_RUN_NUMBER} from \`${GITHUB_REF_NAME}\` @ ${GITHUB_SHA::7}. Signed with: ${SIGNED}. Device test procedure: docs/phase0-device-test.md"

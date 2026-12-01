@@ -1,0 +1,11 @@
+{
+  "name": "product-bridge-extractor",
+  "private": true,
+  "description": "Amazon listing extractor and HTML-export sanitiser run inside the Product Bridge WebView",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1"
+  }
+}
